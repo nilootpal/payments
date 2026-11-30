@@ -14,6 +14,7 @@ import (
 	"github.com/nilootpal/payments/internal/platform/httpx"
 	"github.com/nilootpal/payments/internal/platform/logging"
 	"github.com/nilootpal/payments/internal/platform/postgres"
+	"github.com/nilootpal/payments/internal/wallet"
 )
 
 // version is stamped at build time: go build -ldflags "-X main.version=v1.2.3"
@@ -30,8 +31,8 @@ func main() {
 	logger := logging.New(os.Stdout, logging.Options{
 		Service: "wallet",
 		Version: version,
-		Level: cfg.LogLevel,
-		Format: cfg.LogFormat,
+		Level:   cfg.LogLevel,
+		Format:  cfg.LogFormat,
 	})
 
 	// Code that logs through the slog package functions get our logger too
@@ -49,7 +50,7 @@ func main() {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
 	})
-	
+
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
@@ -61,13 +62,17 @@ func main() {
 
 		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "ready"})
 	})
+
+	// The wallet API, and a JSON 404 for everything else
+	svc := wallet.NewService(wallet.NewStore(pool))
+	wallet.NewHandler(svc).Register(mux)
 	mux.HandleFunc("/", httpx.NotFound)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           httpx.Chain(mux, httpx.RequestID, httpx.AccessLog(logger), httpx.Recover(logger)),
 		ReadHeaderTimeout: 5 * time.Second,
-		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -91,7 +96,7 @@ func main() {
 		logger.Error("wallet service failed to shutdown", "error", err)
 		os.Exit(1)
 	}
-	
+
 	logger.Info("wallet service shutdown complete")
 
 	// Close the pool last: requests that were still finishing needed it.
