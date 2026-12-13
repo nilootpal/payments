@@ -17,7 +17,7 @@ import (
 // as gRPC metadata, whose keys are always lowercase
 const requestIDKey = "x-request-id"
 
-// NewServer returns a gRPC server with our interceptors, outermost first: 
+// NewServer returns a gRPC server with our interceptors, outermost first:
 // request IDs, logging, panic recovery, error mapping, and then the service's
 // own, like authentication
 func NewServer(logger *slog.Logger, interceptors ...grpc.UnaryServerInterceptor) *grpc.Server {
@@ -95,7 +95,7 @@ func Errors(
 	if err == nil {
 		return resp, nil
 	}
-	
+
 	s := ToStatus(err)
 	if s.Code() == codes.Internal {
 		slog.ErrorContext(ctx, "rpc failed", "err", err)
@@ -109,7 +109,7 @@ func Errors(
 func Shutdown(ctx context.Context, s *grpc.Server) {
 	done := make(chan struct{})
 	go func() {
-		<-ctx.Done()
+		s.GracefulStop()
 		close(done)
 	}()
 

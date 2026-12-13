@@ -1,12 +1,14 @@
 package wallet
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/nilootpal/payments/internal/platform/authn"
 	"github.com/nilootpal/payments/internal/platform/httpx"
 	"github.com/nilootpal/payments/internal/platform/idempotency"
 )
@@ -51,7 +53,7 @@ type (
 
 	entriesResponse struct {
 		Entries    []entryResponse `json:"entries"`
-		NextCursor string          `json:"next_cursor"`
+		NextCursor string          `json:"next_cursor,omitempty"`
 	}
 )
 
@@ -97,28 +99,33 @@ func walletID(r *http.Request) (uuid.UUID, error) {
 	return id, nil
 }
 
-// caller names who sent a request. Clients choose their idempotency keys, so a
-// key is only unique per caller. Until we authenticate callers, every request
-// comes from the same one
-func caller(r *http.Request) string {
-	return "anonymous"
+// caller returns the user who sent a request, as authn.Require stored it. If
+// a route ever misses Require, it's uuid.Nil, who owns nothing: it fails closed.
+func caller(ctx context.Context) uuid.UUID {
+	user, _ := authn.UserID(ctx)
+	return user
+}
+
+// as returns the Service acting for the user who sent r
+func (h *Handler) as(r *http.Request) *Service {
+	return h.svc.As(caller(r.Context()))
 }
 
 // idempotent runs a request that moves money once per idempotency key, req is
-// the decoded request body, for the key's fingerprint. do runs inside the 
-// database transaction that completes the key, with a Service bound to it, so 
+// the decoded request body, for the key's fingerprint. do runs inside the
+// database transaction that completes the key, with a Service bound to it, so
 // the money moves and the key completes together, or not at all
 func (h *Handler) idempotent(
 	w http.ResponseWriter, r *http.Request, req any,
 	do func(svc *Service) (idempotency.Response, error),
 ) error {
-	key, err := idempotency.NewKey(r, caller(r), req)
+	key, err := idempotency.NewKey(r, caller(r.Context()).String(), req)
 	if err != nil {
 		return err
 	}
 
 	resp, err := h.keys.Run(r.Context(), key, func(tx pgx.Tx) (idempotency.Response, error) {
-		return do(h.svc.WithTx(tx))
+		return do(h.as(r).WithTx(tx))
 	})
 	if err != nil {
 		return err
@@ -130,7 +137,6 @@ func (h *Handler) idempotent(
 
 func (h *Handler) createWallet(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
-		OwnerID  string `json:"owner_id"`
 		Currency string `json:"currency"`
 	}
 
@@ -138,7 +144,7 @@ func (h *Handler) createWallet(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	acc, err := h.svc.CreateWallet(r.Context(), req.OwnerID, req.Currency)
+	acc, err := h.svc.CreateWallet(r.Context(), caller(r.Context()).String(), req.Currency)
 	if err != nil {
 		return err
 	}
@@ -154,7 +160,7 @@ func (h *Handler) getWallet(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	acc, err := h.svc.Wallet(r.Context(), id)
+	acc, err := h.as(r).Wallet(r.Context(), id)
 	if err != nil {
 		return err
 	}
@@ -169,7 +175,7 @@ func (h *Handler) getBalance(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	b, err := h.svc.Balance(r.Context(), id)
+	b, err := h.as(r).Balance(r.Context(), id)
 	if err != nil {
 		return err
 	}
@@ -210,7 +216,6 @@ func (h *Handler) deposit(w http.ResponseWriter, r *http.Request) error {
 	})
 }
 
-
 func (h *Handler) transfer(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
 		From     string `json:"from"`
@@ -224,21 +229,20 @@ func (h *Handler) transfer(w http.ResponseWriter, r *http.Request) error {
 
 	return h.idempotent(w, r, req, func(svc *Service) (idempotency.Response, error) {
 		amount := Money{Amount: req.Amount, Currency: req.Currency}
-		tr, err := h.svc.Transfer(r.Context(), req.From, req.To, amount)
+		tr, err := svc.Transfer(r.Context(), req.From, req.To, amount)
 		if err != nil {
-			return idempotency.Response{},err
+			return idempotency.Response{}, err
 		}
 
-		return idempotency.JSON(http.StatusCreated,transferResponse{
+		return idempotency.JSON(http.StatusCreated, transferResponse{
 			TransactionID: tr.TransactionID,
-			From: tr.From,
-			To: tr.To,
-			Amount: amount,
-			CreatedAt: tr.CreatedAt,
+			From:          tr.From,
+			To:            tr.To,
+			Amount:        tr.Amount,
+			CreatedAt:     tr.CreatedAt,
 		})
 	})
 }
-
 
 func (h *Handler) listEntries(w http.ResponseWriter, r *http.Request) error {
 	id, err := walletID(r)
@@ -251,7 +255,7 @@ func (h *Handler) listEntries(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	page, err := h.svc.Entries(r.Context(), id, r.URL.Query().Get("cursor"), limit)
+	page, err := h.as(r).Entries(r.Context(), id, r.URL.Query().Get("cursor"), limit)
 	if err != nil {
 		return err
 	}

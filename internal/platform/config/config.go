@@ -69,7 +69,6 @@ func (e *Env) OneOf(key string, def string, allowed ...string) string {
 	v := e.String(key, def)
 	if !slices.Contains(allowed, v) {
 		e.Invalid(key, fmt.Sprintf("must be one of %v", allowed))
-		return def
 	}
 
 	return v

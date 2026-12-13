@@ -55,7 +55,7 @@ type Handler struct {
 // tokens of requests to protected routes
 func NewHandler(svc *Service, verifier *authn.Verifier) *Handler {
 	return &Handler{
-		svc: svc,
+		svc:      svc,
 		verifier: verifier,
 	}
 }
@@ -66,7 +66,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.Handle("POST /v1/auth/login", httpx.HandlerFunc(h.login))
 	mux.Handle("POST /v1/auth/refresh", httpx.HandlerFunc(h.refresh))
 	mux.Handle("POST /v1/auth/logout", httpx.HandlerFunc(h.logout))
-	mux.Handle("GET /v1/auth/me", httpx.HandlerFunc(h.me))
+	mux.Handle("GET /v1/auth/me", h.verifier.Require(httpx.HandlerFunc(h.me)))
 }
 
 func (h *Handler) registerUser(w http.ResponseWriter, r *http.Request) error {
@@ -144,9 +144,9 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) error {
 func writeTokens(w http.ResponseWriter, r *http.Request, t Tokens) {
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.WriteJSON(w, r, http.StatusOK, tokenResponse{
-		AccessToken: t.Access,
-		TokenType: "Bearer",
-		ExpiresIn: int(t.ExpiresIn.Seconds()),
+		AccessToken:  t.Access,
+		TokenType:    "Bearer",
+		ExpiresIn:    int(t.ExpiresIn.Seconds()),
 		RefreshToken: t.Refresh,
 	})
 }

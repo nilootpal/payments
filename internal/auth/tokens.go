@@ -45,7 +45,7 @@ func (s *Signer) Issue(userID uuid.UUID, now time.Time) (string, error) {
 		Issuer:    authn.Issuer,
 		Subject:   userID.String(),
 		Audience:  jwt.ClaimStrings{authn.Audience},
-		IssuedAt:  jwt.NewNumericDate(time.Now()),
+		IssuedAt:  jwt.NewNumericDate(now),
 		ExpiresAt: jwt.NewNumericDate(now.Add(s.ttl)),
 		ID:        uuid.NewString(), // unique per token, for log and audits
 	}
@@ -95,7 +95,7 @@ func newRefreshToken() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// hashToken is how a refresh token is stored and lookedup. Unlike a 
+// hashToken is how a refresh token is stored and lookedup. Unlike a
 // password, the token is random and long, so a fast hash is enough: there's
 // nothing to guess, even with the hash in hand
 func hashToken(token string) []byte {

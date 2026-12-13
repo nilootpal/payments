@@ -49,7 +49,7 @@ func (s *Store) cached(ctx context.Context, k Key) (Response, error) {
 	}
 
 	if !bytes.Equal(c.Fingerprint, k.Fingerprint) {
-		return Response{}, nil
+		return Response{}, ErrKeyReused
 	}
 
 	return Response{Status: c.Status, Body: c.Body, Replayed: true}, nil
@@ -63,7 +63,7 @@ func (s *Store) remember(ctx context.Context, k Key, resp Response) {
 	}
 
 	data, err := json.Marshal(cachedResponse{Fingerprint: k.Fingerprint, Status: resp.Status, Body: resp.Body})
-	if err != nil {
+	if err == nil {
 		err = s.cache.Set(ctx, cacheKey(k), data, cacheTTL).Err()
 	}
 

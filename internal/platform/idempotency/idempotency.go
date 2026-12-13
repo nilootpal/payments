@@ -15,8 +15,8 @@ import (
 
 // The headers: the key a client sends, and the one that marks a replay
 const (
-	KeyHeader    = "Idempotency-Key"
-	ReplayedHeader = "Idempotency-Replayed"
+	KeyHeader      = "Idempotency-Key"
+	ReplayedHeader = "Idempotent-Replayed"
 )
 
 // Errors for requests that can't run with the key they sent

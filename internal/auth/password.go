@@ -103,7 +103,7 @@ func decodeHash(encoded string) (p Params, salt, key []byte, err error) {
 	}
 
 	key, err = b64.DecodeString(parts[5])
-	if err != nil {
+	if err != nil || len(key) == 0 {
 		return p, nil, nil, errMalformedHash
 	}
 

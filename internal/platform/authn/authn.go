@@ -41,20 +41,20 @@ var (
 // header, so after a key rotation, a verifier knows which key signed them
 func KeyID(kid ed25519.PublicKey) string {
 	hash := sha256.Sum256(kid)
-	return base64.RawURLEncoding.EncodeToString(hash[:])
+	return base64.RawURLEncoding.EncodeToString(hash[:8])
 }
 
 // Verifier checks access tokens
 type Verifier struct {
-	key ed25519.PublicKey
-	keyID string
+	key    ed25519.PublicKey
+	keyID  string
 	parser *jwt.Parser
 }
 
 // NewVerifier returns a Verifier for tokens signed with key's private half
 func NewVerifier(key ed25519.PublicKey) *Verifier {
 	return &Verifier{
-		key: key,
+		key:   key,
 		keyID: KeyID(key),
 		parser: jwt.NewParser(
 			/// Only EdDSA. The token's header names its algorithm, and
@@ -64,7 +64,7 @@ func NewVerifier(key ed25519.PublicKey) *Verifier {
 			jwt.WithAudience(Audience),
 			jwt.WithExpirationRequired(),
 			jwt.WithIssuedAt(),
-			jwt.WithLeeway(30 * time.Second), // clocks on different servers drift
+			jwt.WithLeeway(30*time.Second), // clocks on different servers drift
 		),
 	}
 }
@@ -116,7 +116,6 @@ func (v *Verifier) Require(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r.WithContext(withUser(r.Context(), id)))
 	})
 }
-
 
 // bearer returns the token in an Authorization value, "Bearer <token>", or ""
 func bearer(value string) string {
