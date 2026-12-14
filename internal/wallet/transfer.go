@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/nilootpal/payments/internal/platform/apperr"
 	"github.com/nilootpal/payments/internal/wallet/walletdb"
+	"github.com/nilootpal/payments/internal/wallet/walletevents"
 )
 
 // ErrInsufficientFunds is returned when a transfer would take a wallet below
@@ -15,8 +16,10 @@ import (
 var ErrInsufficientFunds = apperr.NewRule("insufficient_funds", "insufficient funds")
 
 // Transfer moves amount from one account to another, as one balanced
-// transaction, and fails with ErrInsufficientFunds if from can't cover it
-func (s *Store) Transfer(ctx context.Context, from, to uuid.UUID, amount int64, currency string) (Transaction, error) {
+// transaction, and fails with ErrInsufficientFunds if from can't cover it.
+// The transfer.completed event commits with it.
+func (s *Store) Transfer(ctx context.Context, src, dst Account, amount int64, currency string) (Transaction, error) {
+	from, to, currency := src.ID, dst.ID, src.Currency
 	var posted Transaction
 	err := s.inTx(ctx, func(q *walletdb.Queries) error {
 		// Lock both account until we commit. Another transfer that touches
@@ -49,7 +52,16 @@ func (s *Store) Transfer(ctx context.Context, from, to uuid.UUID, amount int64, 
 			},
 		})
 
-		return err
+		if err != nil {
+			return err
+		}
+
+		return enqueue(ctx, q, walletevents.TransferCompleted, from, walletevents.Transfer{
+			TransactionID: posted.ID,
+			From: eventWallet(src),
+			To: eventWallet(dst),
+			Amount: amount,
+		})
 	})
 
 	if err != nil {

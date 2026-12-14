@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/nilootpal/payments/internal/platform/postgres"
 	"github.com/nilootpal/payments/internal/wallet/walletdb"
+	"github.com/nilootpal/payments/internal/wallet/walletevents"
 )
 
 // Posting is one line of a transaction: money in or out of one account
@@ -89,6 +90,33 @@ func (s *Store) PostTransaction(ctx context.Context, nt NewTransaction) (Transac
 	return posted, nil
 }
 
+// Deposit records money arriving in w from outside, funded by a settlement
+// account, together with its deposit.completed event
+func (s *Store) Deposit(ctx context.Context, settlement, w Account, amount int64) (Transaction, error) {
+	var posted Transaction
+	err := s.inTx(ctx, func(q *walletdb.Queries) error {
+		var err error
+		posted, err = insertTransaction(ctx, q, NewTransaction{
+			Description: "deposit",
+			Postings: []Posting{
+				{AccountID: settlement.ID, Direction: Debit, Amount: amount, Currency: w.Currency},
+				{AccountID: w.ID, Direction: Credit, Amount: amount, Currency: w.Currency},
+			},
+		})
+		if err != nil {
+			return err
+		}
+		return enqueue(ctx, q, walletevents.DepositCompleted, w.ID, walletevents.Deposit{
+			TransactionID: posted.ID,
+			Wallet:        eventWallet(w),
+			Amount:        amount,
+		})
+	})
+	if err != nil {
+		return Transaction{}, fmt.Errorf("deposit: %w", err)
+	}
+	return posted, nil
+}
 
 // insertTransaction inserts a transaction and its entries with q, which must
 // be bound to a database transaction: on its own, it isn't atomic
