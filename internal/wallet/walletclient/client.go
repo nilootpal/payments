@@ -17,7 +17,8 @@ import (
 // serviceConfig is how gRPC calls the wallet: a spread over all its addresses,
 // and with automatic retries, but only where a retry can't do harm. Reads are
 // always safe. Transfer is safe only because a retry sends the same message,
-// with the same idempotency key. ABORTED is a transfer that's still running
+// with the same idempotency key. and holds because the hold ID is one.
+// ABORTED is a transfer that's still running
 const serviceConfig = `{
 	"loadBalancingConfig": [{"round_robin":{}}],
 	"methodConfig": [{
@@ -35,7 +36,8 @@ const serviceConfig = `{
 	}, {
 		"name": [
 			{"service": "wallet.v1.WalletService", "method": "Deposit"},
-			{"service": "wallet.v1.WalletService", "method": "Transfer"}
+			{"service": "wallet.v1.WalletService", "method": "Transfer"},
+			{"service": "wallet.v1.HoldService"}
 		],
 		"retryPolicy": {
 			"maxAttempts": 3,
@@ -52,11 +54,12 @@ const serviceConfig = `{
 // your service starts, and share it
 type Client struct {
 	walletv1.WalletServiceClient
+	walletv1.HoldServiceClient
 	conn *grpc.ClientConn
 }
 
 // New returns a Client for the wallet service at target, like
-// dns:///wallet:9081. Every call gets a deadline of at most timeout, or 
+// dns:///wallet:9081. Every call gets a deadline of at most timeout, or
 // an earlier one from its context. opts are added to ours, for tests
 func New(target string, timeout time.Duration, opts ...grpc.DialOption) (*Client, error) {
 	opts = append([]grpc.DialOption{
@@ -64,7 +67,6 @@ func New(target string, timeout time.Duration, opts ...grpc.DialOption) (*Client
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultServiceConfig(serviceConfig),
 		grpc.WithChainUnaryInterceptor(grpcx.PropagateRequestID, deadline(timeout)),
-
 	}, opts...)
 	// NewClient doesn't connect yet: the first call does, and gRPC
 	// reconnects by itself whenever it has to
@@ -75,7 +77,8 @@ func New(target string, timeout time.Duration, opts ...grpc.DialOption) (*Client
 
 	return &Client{
 		WalletServiceClient: walletv1.NewWalletServiceClient(conn),
-		conn: conn,
+		HoldServiceClient:   walletv1.NewHoldServiceClient(conn),
+		conn:                conn,
 	}, nil
 }
 
@@ -85,7 +88,7 @@ func (c *Client) Close() error {
 }
 
 // deadline gives every call a deadline, at most d from now. When the caller's
-// context ends sooner, that deadline wins: a child context never outlives its 
+// context ends sooner, that deadline wins: a child context never outlives its
 // parent. So a call made for a request never outlasts the request
 func deadline(d time.Duration) grpc.UnaryClientInterceptor {
 	return func(

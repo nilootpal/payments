@@ -130,13 +130,18 @@ func main() {
 	mux.HandleFunc("/", httpx.NotFound)
 
 	// The same service, over gRPC, for our other services. Every RPC needs an
-	// access token, except health checks
-	public := healthpb.Health_ServiceDesc.ServiceName
-	grpcSrv := grpcx.NewServer(logger, verifier.UnaryInterceptor(public))
+	// access token, except health checks, and holds: sagas call those for
+	// users who may be long gone. The gateway never routes to them
+	noToken := []string{
+		healthpb.Health_ServiceDesc.ServiceName,
+		walletv1.HoldService_ServiceDesc.ServiceName,
+	}
+	grpcSrv := grpcx.NewServer(logger, verifier.UnaryInterceptor(noToken...))
 	walletv1.RegisterWalletServiceServer(grpcSrv, wallet.NewGRPCServer(svc, keys))
+	walletv1.RegisterHoldServiceServer(grpcSrv, wallet.NewHoldServer(svc))
 	healthSrv := health.NewServer()
 	healthpb.RegisterHealthServer(grpcSrv, healthSrv)
-	
+
 	// Reflection lets tools like grpcurl discover our API. Handy in
 	// development; in production, the contract is the .proto file
 	if cfg.Env == "development" {
@@ -156,7 +161,7 @@ func main() {
 	// Forget expired idempotency keys, once an hour
 	go keys.Cleanup(ctx, time.Hour)
 
-	// The outbox relay publishes our events. It has a context of its own, so 
+	// The outbox relay publishes our events. It has a context of its own, so
 	// it keeps publishing while the servers drain, and stops after them.
 	relayCtx, stopRelay := context.WithCancel(context.Background())
 	var relay sync.WaitGroup
