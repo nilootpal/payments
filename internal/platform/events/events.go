@@ -15,7 +15,7 @@ type Event struct {
 	ID          uuid.UUID       `json:"id"`           // unique: consumers skip IDs they've seen
 	Type        string          `json:"type"`         // like wallet.transfer.completed.v1
 	AggregateID uuid.UUID       `json:"aggregate_id"` // what it happened to, like a wallet
-	OccuredAt   time.Time       `json:"occured_at"`
+	OccurredAt  time.Time       `json:"occurred_at"`
 	Data        json.RawMessage `json:"data"`
 }
 
@@ -28,10 +28,10 @@ func New(typ string, aggregate uuid.UUID, data any) (Event, error) {
 
 	return Event{
 		// Version 7 UUIDs start with a timestamp, so they sort by time.
-		ID: uuid.Must(uuid.NewV7()),
-		Type: typ,
+		ID:          uuid.Must(uuid.NewV7()),
+		Type:        typ,
 		AggregateID: aggregate,
-		OccuredAt: time.Now().UTC(),
-		Data: raw,
+		OccurredAt:  time.Now().UTC(),
+		Data:        raw,
 	}, nil
 }

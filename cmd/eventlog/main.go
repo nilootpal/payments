@@ -70,7 +70,7 @@ func run(logger *slog.Logger) error {
 			return
 		}
 
-		fmt.Printf("#%d %s %s about %s (deliver %d)\n", meta.Sequence.Stream, evt.OccuredAt.Format(time.TimeOnly), evt.Type, evt.AggregateID, meta.NumDelivered)
+		fmt.Printf("#%d %s %s about %s (deliver %d)\n", meta.Sequence.Stream, evt.OccurredAt.Format(time.TimeOnly), evt.Type, evt.AggregateID, meta.NumDelivered)
 		msg.Ack()
 	})
 	if err != nil {

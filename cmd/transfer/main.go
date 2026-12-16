@@ -137,13 +137,13 @@ func main() {
 	go func() {
 		logger.Info("transfer service listening", "addr", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("wallet service failed to listen", "error", err)
+			logger.Error("transfer service failed to listen", "error", err)
 			os.Exit(1)
 		}
 	}()
 
 	<-ctx.Done()
-	logger.Info("wallet service shutting down gracefully")
+	logger.Info("transfer service shutting down gracefully")
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer shutdownCancel()

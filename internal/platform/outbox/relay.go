@@ -20,11 +20,11 @@ import (
 // between publishes an event twice: delivery is at least once. JetStream
 // drops the second copy, because both carry the event's ID as Nats-Msg-Id.
 type Relay struct {
-	pool *pgxpool.Pool
-	js jetstream.JetStream
-	logger *slog.Logger
-	BatchSize int // events per database transaction
-	MaxWait time.Duration // the longest we wait before looking again
+	pool      *pgxpool.Pool
+	js        jetstream.JetStream
+	logger    *slog.Logger
+	BatchSize int           // events per database transaction
+	MaxWait   time.Duration // the longest we wait before looking again
 }
 
 // NewRelay returns a Relay for the outbox table in pool's database.
@@ -120,10 +120,10 @@ func (r *Relay) Run(ctx context.Context) {
 }
 
 // listen sends to wake whenever Postgres notifies the outbox channel, which
-// a trigger does each time a transaction that wrote event commits. If the 
+// a trigger does each time a transaction that wrote event commits. If the
 // conection fails, Run still polls, and listen connects again
 func (r *Relay) listen(ctx context.Context, wake chan<- struct{}) {
-	if ctx.Err() == nil {
+	for ctx.Err() == nil {
 		err := r.waitForNotification(ctx, wake)
 		if ctx.Err() != nil {
 			return

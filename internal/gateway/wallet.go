@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"time"
 
@@ -79,7 +78,7 @@ func (a *walletAPI) create(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
 		Currency string `json:"currency"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
 		return err
 	}
 
@@ -134,7 +133,7 @@ func (a *walletAPI) deposit(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	replayed(w, header)
-	httpx.WriteJSON(w, r, http.StatusOK, depositJSON{
+	httpx.WriteJSON(w, r, http.StatusCreated, depositJSON{
 		TransactionID: resp.GetTransactionId(),
 		WalletID:      resp.GetWalletId(),
 		Amount:        toMoney(resp.GetAmount()),
