@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nilootpal/payments/internal/platform/httpx"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -24,7 +25,10 @@ func NewServer(logger *slog.Logger, interceptors ...grpc.UnaryServerInterceptor)
 	chain := append([]grpc.UnaryServerInterceptor{
 		RequestID, Log(logger), Recover(logger), Errors,
 	}, interceptors...)
-	return grpc.NewServer(grpc.ChainUnaryInterceptor(chain...))
+	return grpc.NewServer(
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
+		grpc.ChainUnaryInterceptor(chain...),
+	)
 }
 
 // RequestID gives every RPC a request ID: the one the caller sent, if it's

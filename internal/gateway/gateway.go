@@ -12,6 +12,7 @@ import (
 	"github.com/nilootpal/payments/internal/platform/authn"
 	"github.com/nilootpal/payments/internal/platform/httpx"
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/nilootpal/payments/internal/wallet/walletclient"
 )
@@ -72,8 +73,13 @@ func New(cfg Config) http.Handler {
 	mux.Handle("GET /v1/transfers/{id}", private(transferTimeout, transfers))
 	mux.HandleFunc("/", httpx.NotFound)
 
+	// Observer goes first. We face the internet, so a client's trace context
+	// is only linked, never continued: nobody outside decides what we sample.
+	edge := otelhttp.WithPublicEndpointFn(func(r *http.Request) bool { return true })
+
 	return httpx.Chain(
-		mux,
+		httpx.Routes(mux),
+		httpx.Observe(edge),
 		httpx.RequestID,
 		httpx.AccessLog(cfg.Logger),
 		httpx.Recover(cfg.Logger),
