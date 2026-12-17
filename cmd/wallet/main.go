@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net"
@@ -13,10 +14,12 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/nilootpal/payments/db"
 	walletv1 "github.com/nilootpal/payments/gen/wallet/v1"
 	"github.com/nilootpal/payments/internal/platform/authn"
 	"github.com/nilootpal/payments/internal/platform/config"
 	"github.com/nilootpal/payments/internal/platform/grpcx"
+	"github.com/nilootpal/payments/internal/platform/health"
 	"github.com/nilootpal/payments/internal/platform/httpx"
 	"github.com/nilootpal/payments/internal/platform/idempotency"
 	"github.com/nilootpal/payments/internal/platform/logging"
@@ -28,7 +31,7 @@ import (
 	"github.com/nilootpal/payments/internal/wallet"
 	"github.com/nilootpal/payments/internal/wallet/walletevents"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"google.golang.org/grpc/health"
+	grpchealth "google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection"
 )
@@ -37,11 +40,24 @@ import (
 var version = "dev"
 
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "exit 0 if the service is ready: for Docker")
+	migrate := flag.Bool("migrate", false, "apply the database migrations, and exit")
+	flag.Parse()
+
 	cfg, err := loadConfig(config.New(os.LookupEnv))
 	if err != nil {
 		// There's no logger yet: its settings are part of the configuration
 		fmt.Fprintln(os.Stderr, "wallet:", err)
 		os.Exit(2)
+	}
+
+	// Docker's health check: the binary checks itself, then exits.
+	if *healthcheck {
+		if err := health.Probe(cfg.HTTPAddr); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	logger := logging.New(os.Stdout, logging.Options{
@@ -55,8 +71,20 @@ func main() {
 	slog.SetDefault(logger)
 	logger.Info("starting", "env", cfg.Env, "log_level", cfg.LogLevel.String())
 
+	// Apply the migrations, then exit: the one-shot step before a new version
+	// starts, in Compose, and in Kubernetes.
+	if *migrate {
+		version, err := postgres.Migrate(cfg.DatabaseURL, db.Migrations("wallet"))
+		if err != nil {
+			logger.Error("migrate", "err", err)
+			os.Exit(1)
+		}
+		logger.Info("database migrated", "schema_version", version)
+		return
+	}
+
 	// Traces go to the collector in OTEL_EXPORTER_OTLP_ENDPOINT, if there is one.
-	stopTracing, err := telemetry.Setup(context.Background(), telemetry.Options{Service: "wallet", Version: version, Env:cfg.Env})
+	stopTracing, err := telemetry.Setup(context.Background(), telemetry.Options{Service: "wallet", Version: version, Env: cfg.Env})
 	if err != nil {
 		logger.Error("telemetry", "err", err)
 		os.Exit(1)
@@ -112,22 +140,12 @@ func main() {
 
 	verifier := authn.NewVerifier(pub)
 
+	// The wallet is ready when its database is. NATS isn't checked: while it's
+	// down, events wait in the outbox, and payments carry on.
+	probes := health.New(logger, map[string]health.Check{"postgres": pool.Ping})
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
-	})
+	probes.Register(mux)
 
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if err := pool.Ping(ctx); err != nil {
-			logger.WarnContext(ctx, "not ready: database unreachable", "err", err)
-			httpx.WriteJSON(w, r, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
-			return
-		}
-
-		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "ready"})
-	})
 	// For Prometheus, which scrapes it every few seconds. The gateway never routes it.
 	mux.Handle("/metrics", promhttp.Handler())
 
@@ -151,7 +169,7 @@ func main() {
 	grpcSrv := grpcx.NewServer(logger, verifier.UnaryInterceptor(noToken...))
 	walletv1.RegisterWalletServiceServer(grpcSrv, wallet.NewGRPCServer(svc, keys))
 	walletv1.RegisterHoldServiceServer(grpcSrv, wallet.NewHoldServer(svc))
-	healthSrv := health.NewServer()
+	healthSrv := grpchealth.NewServer()
 	healthpb.RegisterHealthServer(grpcSrv, healthSrv)
 
 	// Reflection lets tools like grpcurl discover our API. Handy in
@@ -161,12 +179,12 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           httpx.Chain(
+		Addr: cfg.HTTPAddr,
+		Handler: httpx.Chain(
 			httpx.Routes(mux),
-			httpx.Observe(), 
-			httpx.RequestID, 
-			httpx.AccessLog(logger), 
+			httpx.Observe(),
+			httpx.RequestID,
+			httpx.AccessLog(logger),
 			httpx.Recover(logger),
 		),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -210,13 +228,14 @@ func main() {
 
 	<-ctx.Done()
 	logger.Info("wallet service shutting down gracefully")
+	// Readiness failes first, over HTTP and gRPC, so load balancers stop sending
+	// us new requests. Then both servers drain, within one deadline.
+	healthSrv.Shutdown()
+	probes.Drain(cfg.DrainDelay)
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer shutdownCancel()
 
-	// Health check fails first, so load balancers stop sending us traffic
-	// Then both servers drain at the same time, within one deadline
-	healthSrv.Shutdown()
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		if err := srv.Shutdown(shutdownCtx); err != nil {
