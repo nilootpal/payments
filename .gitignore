@@ -1,6 +1,6 @@
 bin/
-
 # Private keys and other secrets: never in git
 secrets/
-
 graphify-out/
+# Coverage profiles, from make cover.
+cover.out

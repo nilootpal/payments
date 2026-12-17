@@ -7,18 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/nilootpal/payments/internal/notification"
 	"github.com/nilootpal/payments/internal/platform/events"
 	"github.com/nilootpal/payments/internal/platform/postgres"
 	"github.com/nilootpal/payments/internal/transfer/transferevents"
-	"github.com/google/uuid"
-	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
 )
 
 // fakeSender keeps what it sends. fail holds its first answers, before it
@@ -61,12 +60,11 @@ func (users) Email(_ context.Context, id uuid.UUID) (string, error) {
 func newNotifier(t *testing.T, sender *fakeSender) (*notification.Notifier, *notification.Store) {
 	t.Helper()
 
-	dsn := os.Getenv("NOTIFICATION_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("NOTIFICATION_TEST_DATABASE_URL not set, skipping integration test")
+	if testing.Short() {
+		t.Skip("integration test")
 	}
 
-	pool, err := postgres.NewPool(t.Context(), dsn, 1)
+	pool, err := postgres.NewPool(t.Context(), postgresURL, 1)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -129,17 +127,16 @@ func TestNotifyOnce(t *testing.T) {
 	}
 }
 
-// consume connects to NATS_TEST_URL, makes a stream for this test alone, and
-// starts n's consumer on it. It returns a function that publishes an event.
+// consume makes a stream for this test alone, and starts n's consumer on it.
+// It returns a function that publishes an event.
 func consume(t *testing.T, n *notification.Notifier) func(events.Event) {
 	t.Helper()
 
-	url := os.Getenv("NATS_TEST_URL")
-	if url == "" {
-		t.Skip("NATS_TEST_URL not set, skipping integration test")
+	if testing.Short() {
+		t.Skip("integration test")
 	}
 
-	nc, err := nats.Connect(url)
+	nc, err := nats.Connect(natsURL)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -163,7 +160,7 @@ func consume(t *testing.T, n *notification.Notifier) func(events.Event) {
 	if err != nil {
 		t.Fatalf("consume: %v", err)
 	}
-	
+
 	t.Cleanup(cc.Stop)
 	return func(evt events.Event) {
 		data, _ := json.Marshal(evt)
@@ -207,7 +204,7 @@ func TestConsume(t *testing.T) {
 				}
 				time.Sleep(10 * time.Millisecond)
 			}
-			
+
 			if tt.dead == 0 {
 				if sender.count() != 1 || len(dead) != 0 {
 					t.Fatalf("sent %d, %d dead letters; want 1 sent, none dead", sender.count(), len(dead))

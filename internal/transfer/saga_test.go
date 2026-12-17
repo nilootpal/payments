@@ -5,14 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/nilootpal/payments/internal/platform/postgres"
 	"github.com/nilootpal/payments/internal/transfer"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -70,12 +69,11 @@ type sagaTest struct {
 func newSaga(t *testing.T) sagaTest {
 	t.Helper()
 
-	dsn := os.Getenv("TRANSFER_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TRANSFER_TEST_DATABASE_URL not set, skipping integration test")
+	if testing.Short() {
+		t.Skip("integration test")
 	}
 
-	pool, err := postgres.NewPool(t.Context(), dsn, 1)
+	pool, err := postgres.NewPool(t.Context(), postgresURL, 1)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

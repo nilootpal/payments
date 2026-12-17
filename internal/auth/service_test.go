@@ -3,7 +3,6 @@ package auth_test
 import (
 	"crypto/ed25519"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -14,17 +13,16 @@ import (
 	"github.com/nilootpal/payments/internal/platform/postgres"
 )
 
-// newService returns a Service on the database in AUTH_TEST_DATABASE_URL,
-// with a new key pair, and a verifier for its access tokens. Without the
-// database the test is skipped.
+// newService returns a Service on the package's database, with a new key
+// pair, and a verifier for its access tokens.
 func newService(t *testing.T) (*auth.Service, *authn.Verifier) {
 	t.Helper()
-	dsn := os.Getenv("AUTH_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("AUTH_TEST_DATABASE_URL is not set")
+
+	if testing.Short() {
+		t.Skip("integration test")
 	}
 
-	pool, err := postgres.NewPool(t.Context(), dsn, 4)
+	pool, err := postgres.NewPool(t.Context(), postgresURL, 4)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -66,7 +64,7 @@ func TestLogin(t *testing.T) {
 		{"right password", email, password, nil},
 		{"email in capitals", strings.ToUpper(email), password, nil},
 		{"wrong password", email, password + "x", auth.ErrInvalidCredentials},
-		{"unknown email", "nobody."+email, password, auth.ErrInvalidCredentials},
+		{"unknown email", "nobody." + email, password, auth.ErrInvalidCredentials},
 	}
 
 	for _, tt := range tests {
@@ -105,7 +103,7 @@ func TestRefreshRotation(t *testing.T) {
 	if err := svc.Logout(t.Context(), third.Refresh); err != nil {
 		t.Fatalf("logout: %v", err)
 	}
-	
+
 	if _, err := svc.Refresh(t.Context(), third.Refresh); !errors.Is(err, auth.ErrInvalidRefreshToken) {
 		t.Errorf("refresh after logout: err = %v, want ErrInvalidRefreshToken", err)
 	}
