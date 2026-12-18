@@ -1,6 +1,6 @@
 # Database migrations. Pick another service with SERVICE=auth, for example.
 SERVICE ?= wallet
-DB_URL  ?= postgres://postgres:postgres@localhost:5432/$(SERVICE)?sslmode=disable
+DB_URL  ?= postgres://payments:payments@localhost:5432/$(SERVICE)?sslmode=disable
 MIGRATE := migrate -path db/$(SERVICE)/migrations -database "$(DB_URL)"
 
 .PHONY: migrate-up migrate-down migrate-version migrate-new 
@@ -74,15 +74,15 @@ run-wallet:
 
 run-auth:
 	@go build -ldflags "-X main.version=$(VERSION)" -o bin/auth ./cmd/auth/
-	@AUTH_DATABASE_URL="postgres://postgres:postgres@localhost:5432/auth?sslmode=disable" \
+	@AUTH_DATABASE_URL="postgres://payments:payments@localhost:5432/auth?sslmode=disable" \
 		AUTH_PRIVATE_KEY_FILE=secrets/auth_ed25519.pem ./bin/auth $(ARGS)
 
 run-transfer:
 	@go build -ldflags "-X main.version=$(VERSION)" -o bin/transfer ./cmd/transfer
-	@TRANSFER_DATABASE_URL="postgres://postgres:postgres@localhost:5432/transfer?sslmode=disable" \
+	@TRANSFER_DATABASE_URL="postgres://payments:payments@localhost:5432/transfer?sslmode=disable" \
 		TRANSFER_AUTH_PUBLIC_KEY_FILE=secrets/auth_ed25519.pub.pem ./bin/transfer $(ARGS)
 
-NOTIFICATION_DB_URL := postgres://postgres:postgres@localhost:5432/notification?sslmode=disable
+NOTIFICATION_DB_URL := postgres://payments:payments@localhost:5432/notification?sslmode=disable
 
 run-notification:
 	@go build -ldflags "-X main.version=$(VERSION)" -o bin/notification ./cmd/notification
@@ -90,7 +90,7 @@ run-notification:
 
 # The messages the notification service gave up on, and why.
 dead-letters:
-	@docker compose exec -T postgres psql -U postgres -d notification -c \
+	@docker compose exec -T postgres psql -U payments -d notification -c \
 		"SELECT stream, seq, deliveries, left(error, 70) AS error FROM dead_letters \
 		WHERE replayed_at IS NULL"
 
@@ -103,6 +103,14 @@ replay-dead-letters:
 run-gateway:
 	@go build -ldflags "-X main.version=$(VERSION)" -o bin/gateway ./cmd/gateway
 	@GATEWAY_AUTH_PUBLIC_KEY_FILE=secrets/auth_ed25519.pub.pem ./bin/gateway $(ARGS)
+
+.PHONY: run-webhook
+
+# Webhooks, on port 8085: our users' servers hear about their transfers.
+run-webhook:
+	@go build -ldflags "-X main.version=$(VERSION)" -o bin/webhook ./cmd/webhook
+	@WEBHOOK_DATABASE_URL="postgres://payments:payments@localhost:5432/webhook?sslmode=disable" \
+		WEBHOOK_AUTH_PUBLIC_KEY_FILE=secrets/auth_ed25519.pub.pem ./bin/webhook $(ARGS)
 
 # A new Ed25519 key pair for signing access tokens, readable only by you. The
 # auth service gets the private key, every other service the public one
