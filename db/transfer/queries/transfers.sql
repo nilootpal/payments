@@ -19,7 +19,7 @@ UPDATE transfers
 SET next_attempt_at = @lease_until, version = version + 1
 WHERE id IN (
     SELECT id FROM transfers
-    WHERE state IN ('pending', 'funds_held', 'compensating')
+    WHERE state IN ('pending', 'in_review', 'funds_held', 'compensating')
         AND next_attempt_at <= NOW()
     ORDER BY next_attempt_at
     LIMIT @batch_size
@@ -31,7 +31,8 @@ RETURNING *;
 -- Only if the transfer is still exactly as we read it.
 UPDATE transfers
 SET state = @next_state, failure_reason = @failure_reason, attempts = 0,
-    next_attempt_at = NOW(), version = version + 1, updated_at = NOW()
+    next_attempt_at = NOW() + make_interval(secs => @wait_seconds), 
+    version = version + 1, updated_at = NOW()
 WHERE id = @id AND state = @state AND version = @version
 RETURNING *;
 

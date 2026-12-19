@@ -16,14 +16,16 @@ import (
 const advanceTransfer = `-- name: AdvanceTransfer :one
 UPDATE transfers
 SET state = $1, failure_reason = $2, attempts = 0,
-    next_attempt_at = NOW(), version = version + 1, updated_at = NOW()
-WHERE id = $3 AND state = $4 AND version = $5
+    next_attempt_at = NOW() + make_interval(secs => $3), 
+    version = version + 1, updated_at = NOW()
+WHERE id = $4 AND state = $5 AND version = $6
 RETURNING id, user_id, idempotency_key, from_wallet_id, to_wallet_id, amount, currency, state, failure_reason, attempts, next_attempt_at, version, created_at, updated_at, trace_context
 `
 
 type AdvanceTransferParams struct {
 	NextState     string
 	FailureReason string
+	WaitSeconds   float64
 	ID            uuid.UUID
 	State         string
 	Version       int32
@@ -34,6 +36,7 @@ func (q *Queries) AdvanceTransfer(ctx context.Context, arg AdvanceTransferParams
 	row := q.db.QueryRow(ctx, advanceTransfer,
 		arg.NextState,
 		arg.FailureReason,
+		arg.WaitSeconds,
 		arg.ID,
 		arg.State,
 		arg.Version,
@@ -64,7 +67,7 @@ UPDATE transfers
 SET next_attempt_at = $1, version = version + 1
 WHERE id IN (
     SELECT id FROM transfers
-    WHERE state IN ('pending', 'funds_held', 'compensating')
+    WHERE state IN ('pending', 'in_review', 'funds_held', 'compensating')
         AND next_attempt_at <= NOW()
     ORDER BY next_attempt_at
     LIMIT $2
