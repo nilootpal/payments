@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -16,6 +17,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/nilootpal/payments/db"
 	walletv1 "github.com/nilootpal/payments/gen/wallet/v1"
+	"github.com/nilootpal/payments/internal/fx"
 	"github.com/nilootpal/payments/internal/platform/authn"
 	"github.com/nilootpal/payments/internal/platform/config"
 	"github.com/nilootpal/payments/internal/platform/grpcx"
@@ -147,11 +149,21 @@ func main() {
 	probes.Register(mux)
 
 	// For Prometheus, which scrapes it every few seconds. The gateway never routes it.
-	mux.Handle("/metrics", promhttp.Handler())
+	mux.Handle("GET /metrics", promhttp.Handler())
 
 	// The wallet API, where every route needs an access token, and a JSON 404
 	// for everything else.
-	svc := wallet.NewService(wallet.NewStore(pool))
+	// Rates for currency conversion: built into the binary, for development.
+	// In production, a Provider that asks a bank, or a market data feed.
+	rates, err := fx.DevRates()
+	if err != nil {
+		logger.Error("fx rates", "err", err)
+		os.Exit(1)
+	}
+	svc := wallet.NewService(wallet.NewStore(pool)).WithFX(wallet.FX{
+		Rates: rates, QuoteTTL: cfg.FXQuoteTTL, FeeBps: int64(cfg.FXFeeBps),
+	})
+	
 	keys := idempotency.NewStore(pool, rdb)
 	api := http.NewServeMux()
 	wallet.NewHandler(svc, keys).Register(api)
@@ -207,7 +219,7 @@ func main() {
 
 	go func() {
 		logger.Info("wallet service listening", "addr", srv.Addr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("wallet service failed to listen", "error", err)
 			os.Exit(1)
 		}
