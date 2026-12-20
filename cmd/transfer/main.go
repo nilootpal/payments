@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -20,6 +22,7 @@ import (
 	"github.com/nilootpal/payments/internal/platform/health"
 	"github.com/nilootpal/payments/internal/platform/httpx"
 	"github.com/nilootpal/payments/internal/platform/logging"
+	"github.com/nilootpal/payments/internal/platform/mtls"
 	"github.com/nilootpal/payments/internal/platform/natsx"
 	"github.com/nilootpal/payments/internal/platform/outbox"
 	"github.com/nilootpal/payments/internal/platform/postgres"
@@ -30,6 +33,7 @@ import (
 	"github.com/nilootpal/payments/internal/transfer/transferevents"
 	"github.com/nilootpal/payments/internal/wallet/walletclient"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"google.golang.org/grpc/credentials"
 )
 
 // version is stamped at build time: go build -ldflags "-X main.version=v1.2.3"
@@ -122,8 +126,17 @@ func main() {
 
 	verifier := authn.NewVerifier(pub)
 
-	// The wallet's gRPC API. Each call gets three seconds, retries included.
-	wallet, err := walletclient.New(cfg.WalletAddr, 3*time.Second)
+	// Our certificate, and our CA's: for mTLS with our other services.
+	certs, err := mtls.Load(cfg.TLSDir)
+	if err != nil {
+		logger.Error("load certificates", "err", err)
+		os.Exit(1)
+	}
+
+	// The wallet's gRPC API, over mTLS. Each call gets three seconds, retries included.
+	creds := credentials.NewTLS(certs.Client("wallet"))
+
+	wallet, err := walletclient.New(cfg.WalletAddr, creds, 3*time.Second)
 	if err != nil {
 		logger.Error("wallet client", "err", err)
 		os.Exit(1)
@@ -136,7 +149,7 @@ func main() {
 		logger.Error("redis", "err", err)
 		os.Exit(1)
 	}
-	rates, err := fx.DevRates()
+	rates, err := fx.DevRates(cfg.Env)
 	if err != nil {
 		logger.Error("fx rates", "err", err)
 		os.Exit(1)
@@ -154,7 +167,7 @@ func main() {
 	mux := http.NewServeMux()
 	probes.Register(mux)
 	// For Prometheus, which scrapes it every few seconds. The gateway never routes it.
-	mux.Handle("/metrics", promhttp.Handler())
+	mux.Handle("GET /metrics", promhttp.Handler())
 
 	// The transfer API, where every route needs an access token. A new
 	// transfer wakes the orchestrator up.
@@ -163,9 +176,20 @@ func main() {
 	handler.Register(api)
 	api.HandleFunc("/", httpx.NotFound)
 	mux.Handle("/v1/", verifier.Require(httpx.Routes(api)))
-	// The review API: no user token, since users never reach it. Episode 21
-	// puts mTLS in front, and names the reviewer from their sign-in.
-	handler.RegisterInternal(mux)
+	// The review API, over mTLS: only our back office's tools, ops, may call
+	// it, for a reviewer who signed in, with the reviewer role.
+	internal := http.NewServeMux()
+	handler.RegisterInternal(internal)
+	internal.HandleFunc("/", httpx.NotFound)
+	mux.Handle(
+		"/internal/", 
+		httpx.Chain(
+			httpx.Routes(internal),
+			mtls.Allow("ops"), 
+			verifier.Require, 
+			authn.RequireRole("reviewer"),
+		),
+	)
 	mux.HandleFunc("/", httpx.NotFound)
 
 	srv := &http.Server{
@@ -196,6 +220,19 @@ func main() {
 		logger.Info("transfer service listening", "addr", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			logger.Error("transfer service failed to listen", "error", err)
+			os.Exit(1)
+		}
+	}()
+
+	// The internal port: the same routes, over mTLS. Only what comes in
+	// through it gets past mtls.Allow.
+	go func() {
+		lis, err := tls.Listen("tcp", cfg.InternalAddr, certs.Server())
+		if err == nil {
+			err = srv.Serve(lis)
+		}
+		if !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("internal server failed", "err", err)
 			os.Exit(1)
 		}
 	}()

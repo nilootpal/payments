@@ -126,7 +126,7 @@ func main() {
 	mux := http.NewServeMux()
 	probes.Register(mux)
 	// For Prometheus, which scrapes it every few seconds. The gateway never routes it.
-	mux.Handle("/metrics", promhttp.Handler())
+	mux.Handle("GET /metrics", promhttp.Handler())
 
 	// The webhook API, where every route needs an access token.
 	api := http.NewServeMux()

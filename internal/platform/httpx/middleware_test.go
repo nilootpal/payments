@@ -100,8 +100,8 @@ func TestRecover(t *testing.T) {
 	}
 
 	body := decodeError(t, rr)
-	if body.Error.Code != "internal" || body.Error.RequestId == "" {
-		t.Errorf("got code %q and request ID %q", body.Error.Code, body.Error.RequestId)
+	if body.Error.Code != "internal" || body.Error.RequestID == "" {
+		t.Errorf("got code %q and request ID %q", body.Error.Code, body.Error.RequestID)
 	}
 
 	if !strings.Contains(buf.String(), "something broke") {

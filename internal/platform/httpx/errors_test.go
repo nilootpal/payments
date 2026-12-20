@@ -16,7 +16,7 @@ type errorResponse struct {
 	Error struct {
 		Code      string            `json:"code"`
 		Message   string            `json:"message"`
-		RequestId string            `json:"request_id"`
+		RequestID string            `json:"request_id"`
 		Fields    map[string]string `json:"fields"`
 	} `json:"error"`
 }

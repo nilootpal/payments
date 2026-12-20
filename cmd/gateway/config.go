@@ -29,6 +29,7 @@ type Config struct {
 	TransferURL     *url.URL
 	WebhookURL      *url.URL
 	WalletURL       *url.URL
+	TLSDir          string // our certificate and key, and our CA's: for mTLS
 }
 
 // loadConfig reads the configuration. Everything has a sensible default except
@@ -51,6 +52,7 @@ func loadConfig(env *config.Env) (Config, error) {
 		TransferURL:     config.Parse(env, "GATEWAY_TRANSFER_URL", &url.URL{Scheme: "http", Host: "localhost:8083"}, url.Parse),
 		WebhookURL:      config.Parse(env, "GATEWAY_WEBHOOK_URL", &url.URL{Scheme: "http", Host: "localhost:8085"}, url.Parse),
 		WalletURL:       config.Parse(env, "GATEWAY_WALLET_URL", &url.URL{Scheme: "http", Host: "localhost:8081"}, url.Parse),
+		TLSDir:          env.String("GATEWAY_TLS_DIR", "secrets/tls/gateway"),
 	}
 
 	// Text logs for humans in development, JSON for log collectors in production.

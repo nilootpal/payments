@@ -18,7 +18,7 @@ type errorBody struct {
 type errorDetail struct {
 	Code      string            `json:"code"`
 	Message   string            `json:"message"`
-	RequestId string            `json:"request_id,omitempty"`
+	RequestID string            `json:"request_id,omitempty"`
 	Fields    map[string]string `json:"fields,omitempty"`
 }
 
@@ -43,6 +43,8 @@ func classify(err error) (int, string) {
 		return http.StatusConflict, "conflict"
 	case errors.Is(err, apperr.ErrUnauthenticated):
 		return http.StatusUnauthorized, "unauthenticated"
+	case errors.Is(err, apperr.ErrForbidden):
+		return http.StatusForbidden, "forbidden"
 	default:
 		return http.StatusInternalServerError, "internal"
 	}
@@ -55,8 +57,7 @@ func Error(w http.ResponseWriter, r *http.Request, err error) {
 	status, code := classify(err)
 	d := errorDetail{Code: code, Message: err.Error()}
 
-	var valErr *apperr.ValidationError
-	if errors.As(err, &valErr) {
+	if valErr, ok := errors.AsType[*apperr.ValidationError](err); ok {
 		d.Fields = valErr.Fields
 	}
 
@@ -69,7 +70,7 @@ func Error(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func writeError(w http.ResponseWriter, r *http.Request, status int, d errorDetail) {
-	d.RequestId = RequestIDFrom(r.Context())
+	d.RequestID = RequestIDFrom(r.Context())
 	// A struct of strings always encodes, so there's no error to handle
 	body, _ := json.Marshal(errorBody{Error: d})
 	writeBody(w, status, body)

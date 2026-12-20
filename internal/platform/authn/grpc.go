@@ -28,13 +28,13 @@ func (v *Verifier) UnaryInterceptor(public ...string) grpc.UnaryServerIntercepto
 			return nil, ErrMissingToken
 		}
 
-		id, err := v.Verify(bearer(values[0]))
+		user, err := v.Verify(bearer(values[0]))
 		if err != nil {
 			slog.InfoContext(ctx, "access token refused", "err", err)
 			return nil, ErrInvalidToken
 		}
 
-		return handler(withUser(ctx, id), req)
+		return handler(withUser(ctx, user), req)
 	}
 }
 
