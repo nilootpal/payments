@@ -76,7 +76,7 @@ func Routes(mux *http.ServeMux) http.Handler {
 // metric scrapes. Traced and logged, they'd drown out the real traffic.
 func quiet(r *http.Request) bool {
 	switch r.URL.Path {
-	case "/metrics", "/healthz", "readyz":
+	case "/metrics", "/healthz", "/readyz":
 		return true
 	}
 

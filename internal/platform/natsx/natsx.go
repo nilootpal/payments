@@ -37,7 +37,7 @@ func Connect(url, name string, logger *slog.Logger) (*nats.Conn, error) {
 		}),
 		nats.ErrorHandler(func(nc *nats.Conn, sub *nats.Subscription, err error) {
 			if sub != nil {
-				logger.Error("nats error", "subject", sub)
+				logger.Error("nats error", "subject", sub.Subject, "err", err)
 				return
 			}
 			logger.Error("nats error", "err", err)

@@ -37,8 +37,8 @@ func New(logger *slog.Logger, checks map[string]Check) *Probes {
 
 // Register serves both probes on mux
 func (p *Probes) Register(mux *http.ServeMux) {
-	mux.HandleFunc("/healthz", p.live)
-	mux.HandleFunc("/readyz", p.ready)
+	mux.HandleFunc("GET /healthz", p.live)
+	mux.HandleFunc("GET /readyz", p.ready)
 }
 
 // live checks nothing else, on purpose. If it checked the database, an outage

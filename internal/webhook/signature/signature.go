@@ -49,7 +49,7 @@ func mac(secret, id string, ts int64, body []byte) (string, error) {
 		return "", fmt.Errorf("signature: invalid secret: %w", err)
 	}
 	h := hmac.New(sha256.New, key)
-	fmt.Fprintf(h, "%s.%d", id, ts)
+	fmt.Fprintf(h, "%s.%d.", id, ts)
 	h.Write(body)
 	return "v1,"+base64.StdEncoding.EncodeToString(h.Sum(nil)), nil
 }

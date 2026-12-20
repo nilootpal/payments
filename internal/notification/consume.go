@@ -24,7 +24,7 @@ var tracer = otel.Tracer("github.com/nilootpal/payments/internal/notification")
 
 // deadLetters should stay at zero. When it moves, someone should look.
 var deadLetters = promauto.NewCounter(prometheus.CounterOpts{
-	Name: "notification_dead_letter_total",
+	Name: "notification_dead_letters_total",
 	Help: "Messages we gave up on, and wrote to the dead letters table.",
 })
 
