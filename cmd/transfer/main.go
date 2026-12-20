@@ -19,6 +19,7 @@ import (
 	"github.com/nilootpal/payments/internal/fx"
 	"github.com/nilootpal/payments/internal/platform/authn"
 	"github.com/nilootpal/payments/internal/platform/config"
+	"github.com/nilootpal/payments/internal/platform/debug"
 	"github.com/nilootpal/payments/internal/platform/health"
 	"github.com/nilootpal/payments/internal/platform/httpx"
 	"github.com/nilootpal/payments/internal/platform/logging"
@@ -97,6 +98,7 @@ func main() {
 	}
 	logger.Info("connecting to postgres", "max_conns", pool.Config().MaxConns)
 	outbox.RegisterMetrics(pool)
+	postgres.RegisterMetrics("main", pool)
 
 	// NATS, for events. Like Postgres, it must be there when we start.
 	nc, err := natsx.Connect(cfg.NATSURL, "transfer", logger)
@@ -190,6 +192,8 @@ func main() {
 			authn.RequireRole("reviewer"),
 		),
 	)
+	// Go's profiler, for our ops tools: their certificate, and no reviewer.
+	mux.Handle("/internal/debug/", mtls.Allow("ops")(debug.Handler()))
 	mux.HandleFunc("/", httpx.NotFound)
 
 	srv := &http.Server{
